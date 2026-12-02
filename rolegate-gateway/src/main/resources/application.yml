@@ -1,0 +1,68 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: rolegate-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+            allowCredentials: true
+      routes:
+        # 样例后端服务，/app/** 去掉前缀后转发
+        - id: sample-service
+          uri: ${SAMPLE_SERVICE_URI:http://localhost:8081}
+          predicates:
+            - Path=/app/**
+          filters:
+            - StripPrefix=1
+
+# 限流组件自身的管理接口与页面不参与限流
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+rolegate:
+  ratelimit:
+    # 从该请求头识别角色，不传则按匿名 + 客户端 IP 限流
+    role-header: X-Role
+    anonymous-role: anonymous
+    rules-key: "rolegate:ratelimit:rules"
+    counter-key-prefix: "rolegate:ratelimit:counter:"
+    exclude-paths:
+      - /api/rules*
+      - /actuator/**
+      - /favicon.ico
+    # 仅首次启动写入 Redis，已存在的规则不会被覆盖
+    defaults:
+      - role: anonymous
+        description: 匿名用户（未登录，按客户端 IP 计数）
+        limit: 5
+        window-seconds: 10
+        enabled: true
+      - role: user
+        description: 普通登录用户
+        limit: 20
+        window-seconds: 10
+        enabled: true
+      - role: member
+        description: 会员用户
+        limit: 60
+        window-seconds: 10
+        enabled: true
+
+logging:
+  level:
+    com.rolegate.gateway: INFO

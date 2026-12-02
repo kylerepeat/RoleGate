@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoleGate 角色动态限流控制台</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --card-2: #273449;
+            --border: #334155;
+            --text: #e2e8f0;
+            --muted: #94a3b8;
+            --primary: #38bdf8;
+            --primary-dark: #0284c7;
+            --green: #34d399;
+            --red: #f87171;
+            --amber: #fbbf24;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+        }
+        .container { max-width: 1080px; margin: 0 auto; padding: 24px 16px 60px; }
+        header h1 { margin: 0 0 4px; font-size: 24px; }
+        header p { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .card h2 { margin: 0 0 14px; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+        .card h2 .tag { font-size: 12px; color: var(--muted); font-weight: normal; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+        th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+        tr:hover td { background: rgba(56, 189, 248, 0.05); }
+        .badge {
+            display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px;
+        }
+        .badge.on { background: rgba(52, 211, 153, 0.15); color: var(--green); }
+        .badge.off { background: rgba(248, 113, 113, 0.15); color: var(--red); }
+        button {
+            background: var(--primary-dark); color: #fff; border: none; border-radius: 8px;
+            padding: 8px 14px; font-size: 14px; cursor: pointer;
+        }
+        button:hover { background: #0369a1; }
+        button.ghost { background: var(--card-2); }
+        button.ghost:hover { background: #334155; }
+        button.danger { background: rgba(248, 113, 113, 0.18); color: var(--red); }
+        button.danger:hover { background: rgba(248, 113, 113, 0.3); }
+        button.small { padding: 4px 10px; font-size: 12px; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+        input, select {
+            background: var(--card-2); border: 1px solid var(--border); color: var(--text);
+            border-radius: 8px; padding: 8px 10px; font-size: 14px; outline: none;
+        }
+        input:focus, select:focus { border-color: var(--primary); }
+        label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+        .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+        .form-grid .full { grid-column: 1 / -1; }
+        .test-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+        .test-controls > div { min-width: 150px; }
+        .result-summary { display: flex; gap: 14px; margin: 14px 0 10px; font-size: 14px; flex-wrap: wrap; }
+        .stat { background: var(--card-2); border-radius: 8px; padding: 8px 14px; }
+        .stat b { font-size: 18px; }
+        .stat.ok b { color: var(--green); }
+        .stat.limited b { color: var(--red); }
+        .stat.other b { color: var(--amber); }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; }
+        .chip {
+            font-family: Consolas, monospace; font-size: 12px; padding: 4px 8px;
+            border-radius: 6px; background: var(--card-2); border: 1px solid var(--border);
+        }
+        .chip.s200 { border-color: var(--green); color: var(--green); }
+        .chip.s429 { border-color: var(--red); color: var(--red); }
+        .chip.sother { border-color: var(--amber); color: var(--amber); }
+        .modal-mask {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+            align-items: center; justify-content: center; z-index: 10;
+        }
+        .modal-mask.show { display: flex; }
+        .modal { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+            padding: 22px; width: 480px; max-width: 92vw; }
+        .modal h3 { margin: 0 0 16px; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+        .toast {
+            position: fixed; right: 20px; bottom: 20px; padding: 12px 18px; border-radius: 8px;
+            background: var(--card-2); border: 1px solid var(--border); font-size: 14px;
+            opacity: 0; transform: translateY(10px); transition: all .25s; z-index: 20; max-width: 70vw;
+        }
+        .toast.show { opacity: 1; transform: translateY(0); }
+        .toast.error { border-color: var(--red); }
+        .toast.success { border-color: var(--green); }
+        .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+        .checkbox-row { display: flex; align-items: center; gap: 6px; }
+        .checkbox-row input { width: auto; }
+        .checkbox-row label { margin: 0; color: var(--text); }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>RoleGate · 按角色动态限流控制台</h1>
+        <p>规则保存在 Redis，保存后下一次请求立即生效，无需重启网关。所有请求经网关 <code>:8080</code> 进入。</p>
+    </header>
+
+    <!-- 规则管理 -->
+    <section class="card">
+        <h2>角色与限流规则 <span class="tag">固定窗口算法 · 计数与规则均存 Redis</span></h2>
+        <div class="toolbar">
+            <button id="btn-add">＋ 新增角色</button>
+            <button id="btn-refresh" class="ghost">刷新列表</button>
+            <button id="btn-reset-all" class="ghost">清空全部计数器</button>
+        </div>
+        <table>
+            <thead>
+            <tr>
+                <th>角色</th><th>说明</th><th>窗口额度</th><th>窗口(秒)</th><th>状态</th><th>操作</th>
+            </tr>
+            </thead>
+            <tbody id="rule-tbody">
+            <tr><td colspan="6" style="color:var(--muted)">加载中...</td></tr>
+            </tbody>
+        </table>
+        <div class="hint">删除角色后，携带该角色头的请求会自动回退按匿名规则限流；禁用角色则完全放行。</div>
+    </section>
+
+    <!-- 请求测试区 -->
+    <section class="card">
+        <h2>限流测试区 <span class="tag">请求 /app/api/echo，由网关转发到样例服务</span></h2>
+        <div class="test-controls">
+            <div>
+                <label for="role-select">请求身份（X-Role 头）</label>
+                <select id="role-select"></select>
+            </div>
+            <div>
+                <label for="req-count">发送次数</label>
+                <input id="req-count" type="number" min="1" max="500" value="10" style="width:110px">
+            </div>
+            <div class="checkbox-row" style="padding-bottom:9px">
+                <input id="req-concurrent" type="checkbox">
+                <label for="req-concurrent">并发发送</label>
+            </div>
+            <div style="padding-bottom:2px">
+                <button id="btn-send">发送请求</button>
+                <button id="btn-clear" class="ghost">清空结果</button>
+            </div>
+        </div>
+        <div class="result-summary" id="result-summary" style="display:none">
+            <span class="stat ok">2xx 放行 <b id="cnt-ok">0</b></span>
+            <span class="stat limited">429 限流 <b id="cnt-429">0</b></span>
+            <span class="stat other">其他 <b id="cnt-other">0</b></span>
+            <span class="stat">最近剩余额度 <b id="cnt-remaining">-</b></span>
+            <span class="stat">Retry-After <b id="cnt-retry">-</b></span>
+        </div>
+        <div class="chips" id="result-chips"></div>
+    </section>
+</div>
+
+<!-- 新增/编辑弹窗 -->
+<div class="modal-mask" id="modal-mask">
+    <div class="modal">
+        <h3 id="modal-title">新增角色</h3>
+        <div class="form-grid">
+            <div>
+                <label for="f-role">角色标识（字母/数字/_/-）</label>
+                <input id="f-role" style="width:100%" placeholder="如 vip">
+            </div>
+            <div>
+                <label for="f-desc">角色说明</label>
+                <input id="f-desc" style="width:100%" placeholder="如 VIP 用户">
+            </div>
+            <div>
+                <label for="f-limit">窗口内最大请求数</label>
+                <input id="f-limit" type="number" min="1" style="width:100%" value="10">
+            </div>
+            <div>
+                <label for="f-window">时间窗口（秒）</label>
+                <input id="f-window" type="number" min="1" style="width:100%" value="10">
+            </div>
+            <div class="full checkbox-row">
+                <input id="f-enabled" type="checkbox" checked>
+                <label for="f-enabled">启用限流（取消勾选则该角色完全放行）</label>
+            </div>
+        </div>
+        <div class="modal-actions">
+            <button class="ghost" id="btn-cancel">取消</button>
+            <button id="btn-save">保存</button>
+        </div>
+    </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+    const RULES_API = '/api/rules';
+    const ECHO_API = '/app/api/echo';
+    let rules = [];
+    let editingRole = null;
+
+    const $ = id => document.getElementById(id);
+
+    function toast(msg, type) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.className = 'toast show ' + (type || '');
+        setTimeout(() => el.className = 'toast', 2600);
+    }
+
+    async function loadRules() {
+        try {
+            const res = await fetch(RULES_API);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            rules = await res.json();
+            renderRules();
+            renderRoleSelect();
+        } catch (e) {
+            $('rule-tbody').innerHTML =
+                '<tr><td colspan="6" style="color:var(--red)">规则加载失败：' + e.message + '</td></tr>';
+        }
+    }
+
+    function renderRules() {
+        if (!rules.length) {
+            $('rule-tbody').innerHTML =
+                '<tr><td colspan="6" style="color:var(--muted)">暂无规则</td></tr>';
+            return;
+        }
+        $('rule-tbody').innerHTML = rules.map(r => `
+            <tr>
+                <td><b>${escapeHtml(r.role)}</b></td>
+                <td>${escapeHtml(r.description || '')}</td>
+                <td>${r.limit} 次</td>
+                <td>${r.windowSeconds} 秒</td>
+                <td><span class="badge ${r.enabled ? 'on' : 'off'}">${r.enabled ? '启用' : '禁用'}</span></td>
+                <td>
+                    <button class="small ghost" onclick="openEdit('${escapeJs(r.role)}')">编辑</button>
+                    <button class="small ghost" onclick="resetRole('${escapeJs(r.role)}')">清计数</button>
+                    <button class="small danger" onclick="deleteRule('${escapeJs(r.role)}')">删除</button>
+                </td>
+            </tr>`).join('');
+    }
+
+    function renderRoleSelect() {
+        const sel = $('role-select');
+        const current = sel.value;
+        let html = '<option value="">（不传 X-Role，按匿名 + IP 限流）</option>';
+        html += rules.map(r =>
+            `<option value="${escapeHtml(r.role)}">${escapeHtml(r.role)}${r.enabled
+                ? `（${r.limit}次/${r.windowSeconds}秒）` : '（已禁用）'}</option>`).join('');
+        sel.innerHTML = html;
+        if ([...sel.options].some(o => o.value === current)) sel.value = current;
+    }
+
+    function openAdd() {
+        editingRole = null;
+        $('modal-title').textContent = '新增角色';
+        $('f-role').value = '';
+        $('f-role').disabled = false;
+        $('f-desc').value = '';
+        $('f-limit').value = 10;
+        $('f-window').value = 10;
+        $('f-enabled').checked = true;
+        $('modal-mask').classList.add('show');
+    }
+
+    window.openEdit = function (role) {
+        const r = rules.find(x => x.role === role);
+        if (!r) return;
+        editingRole = role;
+        $('modal-title').textContent = '编辑角色：' + role;
+        $('f-role').value = r.role;
+        $('f-role').disabled = true;
+        $('f-desc').value = r.description || '';
+        $('f-limit').value = r.limit;
+        $('f-window').value = r.windowSeconds;
+        $('f-enabled').checked = r.enabled;
+        $('modal-mask').classList.add('show');
+    };
+
+    async function saveRule() {
+        const role = $('f-role').value.trim();
+        const body = {
+            role,
+            description: $('f-desc').value.trim(),
+            limit: Number($('f-limit').value),
+            windowSeconds: Number($('f-window').value),
+            enabled: $('f-enabled').checked
+        };
+        if (!role) { toast('角色标识不能为空', 'error'); return; }
+        if (!/^[A-Za-z0-9_-]+$/.test(role)) { toast('角色标识只能包含字母、数字、下划线和中划线', 'error'); return; }
+        if (body.limit < 1 || body.windowSeconds < 1) { toast('额度和窗口秒数必须大于 0', 'error'); return; }
+
+        const url = editingRole ? `${RULES_API}/${encodeURIComponent(editingRole)}` : RULES_API;
+        const method = editingRole ? 'PUT' : 'POST';
+        try {
+            const res = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                const msg = data.message || JSON.stringify(data.fields || data) || ('HTTP ' + res.status);
+                throw new Error(msg);
+            }
+            toast(editingRole ? '规则已更新，立即生效' : '角色已创建，立即生效', 'success');
+            $('modal-mask').classList.remove('show');
+            await loadRules();
+        } catch (e) {
+            toast('保存失败：' + e.message, 'error');
+        }
+    }
+
+    window.deleteRule = async function (role) {
+        if (!confirm(`确认删除角色「${role}」？该角色的请求之后将回退按匿名规则限流。`)) return;
+        const res = await fetch(`${RULES_API}/${encodeURIComponent(role)}`, { method: 'DELETE' });
+        if (res.status === 204) {
+            toast('角色已删除', 'success');
+            await loadRules();
+        } else {
+            toast('删除失败：HTTP ' + res.status, 'error');
+        }
+    };
+
+    window.resetRole = async function (role) {
+        const res = await fetch(`${RULES_API}/${encodeURIComponent(role)}/reset`, { method: 'POST' });
+        if (res.ok) toast(`已清空角色 ${role} 的计数器`, 'success');
+        else toast('清空失败：HTTP ' + res.status, 'error');
+    };
+
+    async function resetAll() {
+        const res = await fetch(RULES_API + '/reset', { method: 'POST' });
+        if (res.ok) toast('全部计数器已清空', 'success');
+        else toast('清空失败：HTTP ' + res.status, 'error');
+    }
+
+    async function sendOne(role, index) {
+        const headers = role ? { 'X-Role': role } : {};
+        const started = performance.now();
+        let res, err = null;
+        try {
+            res = await fetch(ECHO_API, { headers });
+        } catch (e) {
+            err = e.message;
+        }
+        const cost = Math.round(performance.now() - started);
+        if (err) return { index, status: 0, remaining: '-', retry: '-', cost, err };
+        return {
+            index,
+            status: res.status,
+            remaining: res.headers.get('x-ratelimit-remaining') ?? '-',
+            retry: res.headers.get('retry-after') ?? '-',
+            cost
+        };
+    }
+
+    async function runTest() {
+        const role = $('role-select').value;
+        const count = Math.min(500, Math.max(1, Number($('req-count').value) || 1));
+        const concurrent = $('req-concurrent').checked;
+        $('btn-send').disabled = true;
+        const results = [];
+        const startedAt = performance.now();
+        try {
+            if (concurrent) {
+                const tasks = Array.from({ length: count }, (_, i) => sendOne(role, i + 1));
+                results.push(...await Promise.all(tasks));
+            } else {
+                for (let i = 1; i <= count; i++) {
+                    results.push(await sendOne(role, i));
+                }
+            }
+        } finally {
+            $('btn-send').disabled = false;
+        }
+        renderResults(results, role, Math.round(performance.now() - startedAt));
+    }
+
+    function renderResults(results, role, elapsed) {
+        $('result-summary').style.display = 'flex';
+        const ok = results.filter(r => r.status >= 200 && r.status < 300).length;
+        const limited = results.filter(r => r.status === 429).length;
+        const other = results.length - ok - limited;
+        $('cnt-ok').textContent = ok;
+        $('cnt-429').textContent = limited;
+        $('cnt-other').textContent = other;
+        const lastWithRemaining = [...results].reverse().find(r => r.remaining !== '-');
+        $('cnt-remaining').textContent = lastWithRemaining ? lastWithRemaining.remaining : '-';
+        const last429 = [...results].reverse().find(r => r.status === 429);
+        $('cnt-retry').textContent = last429 ? last429.retry + ' 秒' : '-';
+
+        $('result-chips').innerHTML = results.map(r => {
+            const cls = r.status === 429 ? 's429' : (r.status >= 200 && r.status < 300 ? 's200' : 'sother');
+            const text = r.err ? `#${r.index} ERR ${r.err}`
+                : `#${r.index} ${r.status} rem=${r.remaining}${r.status === 429 ? ' retry=' + r.retry : ''} ${r.cost}ms`;
+            return `<span class="chip ${cls}" title="身份: ${role || 'anonymous'}">${escapeHtml(text)}</span>`;
+        }).join('');
+        toast(`完成 ${results.length} 次请求，耗时 ${elapsed}ms`, 'success');
+    }
+
+    function escapeHtml(s) {
+        return String(s ?? '').replace(/[&<>"']/g, c =>
+            ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function escapeJs(s) { return String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+
+    $('btn-add').onclick = openAdd;
+    $('btn-refresh').onclick = loadRules;
+    $('btn-reset-all').onclick = resetAll;
+    $('btn-send').onclick = runTest;
+    $('btn-clear').onclick = () => {
+        $('result-chips').innerHTML = '';
+        $('result-summary').style.display = 'none';
+    };
+    $('btn-cancel').onclick = () => $('modal-mask').classList.remove('show');
+    $('btn-save').onclick = saveRule;
+    $('modal-mask').onclick = e => {
+        if (e.target === $('modal-mask')) $('modal-mask').classList.remove('show');
+    };
+
+    loadRules();
+</script>
+</body>
+</html>
